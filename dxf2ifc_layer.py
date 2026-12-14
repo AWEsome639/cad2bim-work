@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""CAD2BIM v6：按 DXF 图层语义建构件（比按几何猜准得多）。
+图层映射：COLS→柱｜WALL→墙｜梁→梁｜门窗→门窗洞｜其它→忽略
+用法: python3 dxf2ifc_layer.py arch.dxf struct.dxf out.ifc [--origin X Y] [--unit 0.001]
+"""
+import sys, math, os, argparse
+import ezdxf
+from ifc_writer import build
+
+def polys_of(ent):
+    t = ent.dxftype()
+    if t == 'LINE':
+        s, d = ent.dxf.start, ent.dxf.end
+        return [[(float(s.x), float(s.y)), (float(d.x), float(d.y))]]
+    if t == 'LWPOLYLINE':
+        pts = [(float(p[0]), float(p[1])) for p in ent.get_points()]
+        if len(pts) >= 2:
+            out = [pts]
+            return out
+    if t in ('CIRCLE', 'ARC'):
+        c = ent.dxf.center; r = float(ent.dxf.radius)
+        n = 24
+        import math as m
+        return [[(c.x + r*m.cos(2*m.pi*i/n), c.y + r*m.sin(2*m.pi*i/n)) for i in range(n)]]
+    return []
+
+def collect(path):
+    doc = ezdxf.readfile(path)
+    buckets = {}
+    for e in doc.modelspace():
+        lay = (e.dxf.layer or '').upper()
+        polys = polys_of(e)
+        if not polys: continue
+        if 'COLS' in lay: key = 'column'
+        elif 'WALL' in lay: key = 'wall'
+        elif '梁' in lay or 'BEAM' in lay: key = 'beam'
+        elif '门窗' in lay or 'DOOR' in lay or 'WINDOW' in lay: key = 'opening'
+        else: continue
+        buckets.setdefault(key, []).extend(polys)
+    return buckets
+
+def bbox(poly):
+    xs = [p[0] for p in poly]; ys = [p[1] for p in poly]
+    return min(xs), min(ys), max(xs), max(ys)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('arch'); ap.add_argument('struct', nargs='?'); ap.add_argument('out')
+    ap.add_argument('--origin', nargs=2, type=float, default=[0.0, 0.0])
+    ap.add_argument('--unit', type=float, default=1.0)
+    ap.add_argument('--storey', type=float, default=3000.0)
+    a = ap.parse_args()
+    ox, oy = a.origin; u = a.unit
+    tr = lambda p: ((p[0]-ox)*u, (p[1]-oy)*u)
+    elems = []
+    for path in [x for x in (a.arch, a.struct) if x]:
+        try: b = collect(path)
+        except Exception as e:
+            print('  跳过', path, e); continue
+        for key, polys in b.items():
+            for poly in polys:
+                if len(poly) < 2: continue
+                x0, y0, x1, y1 = bbox(poly)
+                w, h = x1-x0, y1-y0
+                if key == 'column' and 50 < w < 1500 and 50 < h < 1500:
+                    cx, cy = tr(((x0+x1)/2, (y0+y1)/2))
+                    elems.append({'type':'column','xy':[cx,cy],'w':max(w*u,0.2),'d':max(h*u,0.2),'h':a.storey*u})
+                elif key == 'wall' and max(w, h) > 200:
+                    # 双线墙：单条线时厚度取标准 200mm；闭合矩形时取短边
+                    closed = len(poly) >= 3 and abs(poly[0][0]-poly[-1][0]) < 1 and abs(poly[0][1]-poly[-1][1]) < 1
+                    t_mm = min(w, h) if (closed and min(w, h) > 100) else 200.0
+                    if w >= h:
+                        elems.append({'type':'wall','p1':list(tr((x0,(y0+y1)/2))),'p2':list(tr((x1,(y0+y1)/2))),'h':2800*u,'t':t_mm*u})
+                    else:
+                        elems.append({'type':'wall','p1':list(tr(((x0+x1)/2,y0))),'p2':list(tr(((x0+x1)/2,y1))),'h':2800*u,'t':t_mm*u})
+                elif key == 'beam' and max(w, h) > 300:
+                    if w >= h:
+                        elems.append({'type':'beam','p1':list(tr((x0,(y0+y1)/2))),'p2':list(tr((x1,(y0+y1)/2))),'z':(a.storey-500)*u,'w':300*u,'h':500*u})
+                    else:
+                        elems.append({'type':'beam','p1':list(tr(((x0+x1)/2,y0))),'p2':list(tr(((x0+x1)/2,y1))),'z':(a.storey-500)*u,'w':300*u,'h':500*u})
+    # 裁剪到建筑范围（默认 ±30 m），去掉图例/远处的杂线
+    # 未给原点时不要裁剪（DXF 坐标常在数十万毫米量级）；给了原点才用 30 m
+    _default_clip = 30.0 if (ox or oy) else 1e7
+    lim = float(os.environ.get('CLIP_M', _default_clip))
+    # 用"墙"的坐标中位数定位主图，避免各图分散导致误裁
+    wx=[]; wy=[]; mx=my=0.0
+    if elems:
+        import statistics as _st
+        wx = [e['p1'][0] for e in elems if e['type']=='wall'] + [e['p2'][0] for e in elems if e['type']=='wall']
+        wy = [e['p1'][1] for e in elems if e['type']=='wall'] + [e['p2'][1] for e in elems if e['type']=='wall']
+        if wx and wy:
+            mx, my = _st.median(wx), _st.median(wy)
+            print(f"  主图中心 ≈ ({mx:.1f},{my:.1f}) m")
+    def inside(e):
+        pts = []
+        if 'p1' in e: pts = [e['p1'], e['p2']]
+        elif 'xy' in e: pts = [e['xy']]
+        else: pts = [[c for c in e.get('poly', [[0,0]])[0]]]
+        for p in pts:
+            if abs(p[0]) > lim or abs(p[1]) > lim: return False
+        return True
+    before = len(elems)
+    elems = [e for e in elems if inside(e)]
+    print(f"  裁剪 {before} → {len(elems)}（|x|,|y| ≤ {lim} m）")
+    spec = {'storey_h': a.storey*u, 'elements': elems[:1500]}
+    open(a.out,'w',encoding='utf-8').write(build(spec))
+    from collections import Counter
+    c = Counter(e['type'] for e in elems)
+    print(f"  {a.out}: {dict(c)}｜总 {len(elems)}")
+
+if __name__ == '__main__':
+    main()
