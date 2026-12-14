@@ -1,0 +1,65 @@
+# cad2bim-work
+
+实验性的 CAD → BIM 管线：把 DXF 图纸转换成 IFC4 建筑模型，并附带一个
+基于语义占用点云的评分脚本。当前是研究/竞赛工作区，不是稳定发布的工具，
+接口和启发式参数都可能随任务调整。
+
+## 两条转换路线
+
+1. **图层语义路线（推荐，v6）** — `dxf2ifc_layer.py`
+   按 DXF 图层名识别构件：`COLS`→柱、`WALL`→墙、含「梁」或 `BEAM`→梁、
+   含「门窗」→门窗洞，其它图层忽略。图纸图层命名规范时，这条路线最准。
+2. **渲染提取路线（无图层语义时的回退，v3/v12）** — `bim_v3.py` / `bim_v12.py`
+   用 ezdxf 的 drawing addon 把图纸渲染成线段，再按平面区域筛选；
+   v12 进一步按线段长度/角度启发式分类（长直→梁、很短→柱、其余→墙）。
+   这是几何猜测，精度明显低于图层路线。
+
+两条路线最终都调用 `ifc_writer.py` 写出 IFC4
+（`IFCPROJECT/SITE/BUILDING/STOREY` 及构件几何齐全），
+它也可以独立使用：喂一个 JSON 几何描述即可生成 IFC。
+
+## 文件清单
+
+| 文件 | 说明 |
+| --- | --- |
+| `dxf2ifc_layer.py` | v6：按图层语义从 DXF 生成构件 |
+| `ifc_writer.py` | IFC4 写出器（库 + 命令行），无第三方依赖 |
+| `bim_v3.py` | v3：渲染提取线段 → 区域筛选 → 4 层墙体 IFC |
+| `bim_v12.py` | v12：渲染提取 + 长度/角度启发式分类 |
+| `score.py` | 评分器：八类语义（梁/板/柱/墙/门/窗/楼梯/栏杆）占用点云的对称覆盖 F1，无实例匹配 |
+| `structure.dxf` | 随仓的输入图纸（约 7.7 MB） |
+| `clouds.npz` | 随仓的参考占用点云数据（约 11.8 MB），供评分对照 |
+
+## 安装与用法
+
+```bash
+pip install -r requirements.txt
+
+# 图层语义路线：建筑图 + 结构图 → IFC（--unit 把图纸单位换算到毫米，如图纸是米则 1000）
+python3 dxf2ifc_layer.py arch.dxf struct.dxf out.ifc [--origin X Y] [--unit 0.001] [--storey 3000]
+
+# IFC 写出器独立使用（JSON 描述见 ifc_writer.py 头部 docstring）
+python3 ifc_writer.py out.ifc [spec.json]
+
+# 渲染提取路线：指定平面区域 x0 x1 y0 y1
+python3 bim_v12.py drawing.dxf out.ifc x0 x1 y0 y1
+
+# 评分：提交模型 vs 参考点云，结果写到 --out 目录（reward.json / score_details.json）
+python3 score.py --submission model.ifc --reference clouds.npz --out out/
+```
+
+## 已知局限（现状，如实记录）
+
+- `score.py` 引用了 `fairness` 模块（几何等价/开洞归一化工具），
+  该模块不在本仓库内；直接运行评分前需要先把 `fairness.py` 放到同目录。
+  评分时还会在参考点云同目录查找 `apertures.npz`（必需）和可选的
+  `grid-origin.json`、`guard-zones.json` 等文件。
+- v3/v12 的楼层高度写死为 `[0, 3900, 7200, 10500]` mm，
+  构件数上限分别为 6000 / 8000，换建筑需要改代码。
+- 图层路线依赖特定的图层命名约定（见上），命名不同的图纸需要先改映射。
+- 仓库里的数据文件（`.dxf` / `.npz`，合计约 19 MB）直接存放在 Git 中，
+  克隆体积较大；后续若数据继续增长，考虑迁移到 Git LFS 或 Release 附件。
+
+## 许可证
+
+尚未声明许可证。在补充之前，默认保留所有权利。

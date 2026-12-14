@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+# 生成的 IFC 模型与评分输出不入库（源数据 .dxf/.npz 仍按现有工作流共享）
+*.ifc
+out/

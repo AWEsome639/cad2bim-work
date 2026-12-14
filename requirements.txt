@@ -1,0 +1,7 @@
+# dxf2ifc_layer.py / bim_v3.py / bim_v12.py
+ezdxf
+numpy
+matplotlib
+# score.py 额外需要
+scipy
+ifcopenshell
