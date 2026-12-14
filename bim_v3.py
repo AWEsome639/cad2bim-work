@@ -47,7 +47,7 @@ def main():
             elems.append({'type': 'wall',
                           'p1': [xa - ox, ya - oy], 'p2': [xb - ox, yb - oy],
                           'h': 2800.0, 't': 200.0, 'z': z})
-    from dxf2ifc_layer import build
+    from ifc_writer import build
     spec = {'storey_h': 3900.0, 'elements': elems[:6000]}
     open(out, 'w', encoding='utf-8').write(build(spec))
     print('  ✅ %s（%d 构件）' % (out, len(spec['elements'])))
