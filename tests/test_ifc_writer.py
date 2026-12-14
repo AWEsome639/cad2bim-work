@@ -65,6 +65,37 @@ def test_empty_and_degenerate_elements():
     assert "IFCWALL(" not in out and "IFCBEAM(" not in out
 
 
+def test_degenerate_dimensions_and_slab_polys_skipped():
+    out = build({"elements": [
+        {"type": "wall", "p1": [0, 0], "p2": [1000, 0], "t": 0},
+        {"type": "wall", "p1": [0, 0], "p2": [1000, 0], "h": -2800},
+        {"type": "column", "xy": [0, 0], "w": 0, "d": 400},
+        {"type": "beam", "p1": [0, 0], "p2": [1000, 0], "w": 300, "h": 0},
+        {"type": "slab", "poly": []},
+        {"type": "slab", "poly": [[0, 0], [1000, 0]]},
+        {"type": "slab", "poly": [[0, 0], [1000, 0], [2000, 0]]},  # collinear
+        {"type": "slab", "poly": [[0, 0], [1000, 0], [1000, 1000]], "t": 0},
+        {"type": "wall", "p1": [float("nan"), 0], "p2": [1000, 0]},
+    ]})
+    for entity in ("IFCWALL(", "IFCCOLUMN(", "IFCBEAM(", "IFCSLAB("):
+        assert entity not in out, entity
+    assert "(nan" not in out.lower() and ",nan" not in out.lower()
+    # a closing duplicate point is normalised, not emitted twice
+    out = build({"elements": [
+        {"type": "slab", "poly": [[0, 0], [1000, 0], [1000, 1000], [0, 0]]}]})
+    assert out.count("IFCSLAB(") == 1
+    assert out.count("IFCCARTESIANPOINT((0.000,0.000))") == 1
+
+
+def test_unknown_element_type_raises():
+    try:
+        build({"elements": [{"type": "door", "xy": [0, 0]}]})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown element type must not be dropped silently")
+
+
 def test_beam_extrudes_along_its_axis():
     # Beam along +X: placement Axis (local Z) must be the beam direction
     # (1,0,0) with RefDirection up, extruded depth = beam length, and the
@@ -81,5 +112,7 @@ if __name__ == "__main__":
     test_one_entity_per_element()
     test_entity_ids_unique_and_references_resolve()
     test_empty_and_degenerate_elements()
+    test_degenerate_dimensions_and_slab_polys_skipped()
+    test_unknown_element_type_raises()
     test_beam_extrudes_along_its_axis()
     print("ALL CHECKS PASSED")
