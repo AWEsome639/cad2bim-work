@@ -27,6 +27,8 @@
 | `bim_v3.py` | v3：渲染提取线段 → 区域筛选 → 4 层墙体 IFC |
 | `bim_v12.py` | v12：渲染提取 + 长度/角度启发式分类 |
 | `score.py` | 评分器：八类语义（梁/板/柱/墙/门/窗/楼梯/栏杆）占用点云的对称覆盖 F1，无实例匹配 |
+| `fairness.py` | 几何等价/开洞归一化工具，`score.py` 的依赖（依赖 numpy、scipy） |
+| `tests/` | 冒烟测试：`test_ifc_writer.py`（IFC 结构）、`test_fairness.py`（fairness 接线与合成行为） |
 | `structure.dxf` | 随仓的输入图纸（约 7.7 MB） |
 | `clouds.npz` | 随仓的参考占用点云数据（约 11.8 MB），供评分对照 |
 
@@ -48,12 +50,20 @@ python3 bim_v12.py drawing.dxf out.ifc x0 x1 y0 y1
 python3 score.py --submission model.ifc --reference clouds.npz --out out/
 ```
 
+## 测试
+
+```bash
+python3 tests/test_ifc_writer.py   # IFC4 结构冒烟测试（仅标准库）
+python3 tests/test_fairness.py     # fairness 接线与合成行为（需 numpy、scipy）
+```
+
 ## 已知局限（现状，如实记录）
 
-- `score.py` 引用了 `fairness` 模块（几何等价/开洞归一化工具），
-  该模块不在本仓库内；直接运行评分前需要先把 `fairness.py` 放到同目录。
-  评分时还会在参考点云同目录查找 `apertures.npz`（必需）和可选的
-  `grid-origin.json`、`guard-zones.json` 等文件。
+- 评分还缺 `apertures` 数据：本仓没有 apertures 文件，评分主路径会因缺数据
+  报错（带说明的 `FileNotFoundError`）。不拿 task002 的数据冒充；
+  等能用参考 IFC 跑 `score.py --prepare-apertures` 生成后再补，
+  跟踪见 issue #2。评分时还会查找可选的 `grid-origin.json`、
+  `guard-zones.json` 等文件，不存在则按默认处理。
 - v3/v12 的楼层高度写死为 `[0, 3900, 7200, 10500]` mm，
   构件数上限分别为 6000 / 8000，换建筑需要改代码。
 - 图层路线依赖特定的图层命名约定（见上），命名不同的图纸需要先改映射。
@@ -62,4 +72,4 @@ python3 score.py --submission model.ifc --reference clouds.npz --out out/
 
 ## 许可证
 
-尚未声明许可证。在补充之前，默认保留所有权利。
+MIT — 见 [LICENSE](LICENSE)。
