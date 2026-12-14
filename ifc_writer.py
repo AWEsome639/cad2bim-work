@@ -34,6 +34,31 @@ def axis2(w, p, x=(1,0,0), y=(0,1,0)):
     xd = dir3(w, x[0], x[1], 0.0)
     return w.add(f"IFCAXIS2PLACEMENT3D(#{p},#{z},#{xd})")
 
+def _finite(*vals):
+    return all(isinstance(v, (int, float)) and math.isfinite(v) for v in vals)
+
+def _positive(*vals):
+    return _finite(*vals) and all(v > 0 for v in vals)
+
+def _clean_poly(poly):
+    """Drop consecutive/closing duplicate points; return [] if the ring
+    is degenerate (<3 distinct points or zero signed area, e.g. collinear),
+    which would otherwise emit an invalid zero-area slab profile."""
+    pts = []
+    for pt in poly or []:
+        x, y = pt
+        if not _finite(x, y):
+            return []
+        if not pts or (x, y) != pts[-1]:
+            pts.append((x, y))
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts.pop()
+    if len(pts) < 3 or len(set(pts)) < 3:
+        return []
+    area2 = sum(x1 * y2 - x2 * y1
+                for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]))
+    return pts if abs(area2) > 1e-9 else []
+
 def build(spec):
     w = Writer()
     # 头部
@@ -65,6 +90,8 @@ def build(spec):
     bld = w.add(f"IFCBUILDING('{g22()}',#{oh},'Building',$,$,#{bld_pl},$,$,.ELEMENT.,$,$,$)")
     st_pl = w.add(f"IFCLOCALPLACEMENT(#{bld_pl},#{ax})")
     sh = spec.get('storey_h', 3000)
+    if not _positive(sh):
+        sh = 3000
     st = w.add(f"IFCBUILDINGSTOREY('{g22()}',#{oh},'Level 1',$,$,#{st_pl},$,$,.ELEMENT.,{sh:.1f})")
     w.add(f"IFCRELAGGREGATES('{g22()}',#{oh},$,$,#{prj},(#{site}))")
     w.add(f"IFCRELAGGREGATES('{g22()}',#{oh},$,$,#{site},(#{bld}))")
@@ -82,7 +109,7 @@ def build(spec):
         if t == 'wall':
             x1, y1 = e['p1']; x2, y2 = e['p2']
             L = math.hypot(x2-x1, y2-y1); th = e.get('t', 200); h = e.get('h', 2800)
-            if L <= 0: continue
+            if not _positive(L, th, h) or not _finite(x1, y1, x2, y2, e.get('z', 0)): continue
             p0 = w.add("IFCCARTESIANPOINT((0.,0.))")
             a2 = w.add(f"IFCAXIS2PLACEMENT2D(#{p0},#{w.add('IFCDIRECTION((1.,0.))')})")
             pl = w.add(f"IFCCARTESIANPOINT((0.,{-th/2:.3f}))")
@@ -97,6 +124,7 @@ def build(spec):
             contained.append(w.add(f"IFCWALL('{g22()}',#{oh},'Wall',$,$,#{loc},#{shape},$,.SOLIDWALL.)"))
         elif t == 'column':
             x, y = e['xy']; cw = e.get('w', 400); cd = e.get('d', 400); h = e.get('h', sh)
+            if not _positive(cw, cd, h) or not _finite(x, y, e.get('z', 0)): continue
             hw, hd = cw/2.0, cd/2.0
             q1 = w.add(f"IFCCARTESIANPOINT(({-hw:.4f},{-hd:.4f}))")
             q2 = w.add(f"IFCCARTESIANPOINT(({hw:.4f},{-hd:.4f}))")
@@ -111,7 +139,7 @@ def build(spec):
             x1, y1 = e['p1']; x2, y2 = e['p2']; z = e.get('z', sh-500)
             bw = e.get('w', 300); bh = e.get('h', 500)
             L = math.hypot(x2-x1, y2-y1)
-            if L <= 0: continue
+            if not _positive(L, bw, bh) or not _finite(x1, y1, x2, y2, z): continue
             hw, hh = bw/2.0, bh/2.0
             # 梁沿自身轴线拉伸：placement 的 Z 轴对齐梁方向，X 轴竖直，
             # 截面在 placement XY 平面内（X=梁高方向，Y=梁宽方向），
@@ -129,13 +157,16 @@ def build(spec):
             shape = extruded_profile(rect, L)
             contained.append(w.add(f"IFCBEAM('{g22()}',#{oh},'Beam',$,$,#{loc},#{shape},$,.BEAM.)"))
         elif t == 'slab':
-            poly = e['poly']; th = e.get('t', 150); z = e.get('z', 0)
+            poly = _clean_poly(e['poly']); th = e.get('t', 150); z = e.get('z', 0)
+            if not poly or not _positive(th) or not _finite(z): continue
             pts = [w.add(f"IFCCARTESIANPOINT(({x:.3f},{y:.3f}))") for x, y in poly]
             pl = w.add(f"IFCPOLYLINE(({','.join('#'+str(p) for p in pts)},#{pts[0]}))")
             prof = w.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{pl})")
             loc = w.add(f"IFCLOCALPLACEMENT(#{st_pl},#{axis2(w, pt3(w,0,0,z))})")
             shape = extruded_profile(prof, th)
             contained.append(w.add(f"IFCSLAB('{g22()}',#{oh},'Slab',$,$,#{loc},#{shape},$,.FLOOR.)"))
+        else:
+            raise ValueError(f"unknown element type: {t!r}")
     if contained:
         w.add(f"IFCRELCONTAINEDINSPATIALSTRUCTURE('{g22()}',#{oh},$,$,({','.join('#'+str(c) for c in contained)}),#{st})")
     tail = ["ENDSEC;", "END-ISO-10303-21;"]
