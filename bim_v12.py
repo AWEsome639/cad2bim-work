@@ -31,7 +31,7 @@ def main():
                 elems.append({'type':'column','xy':[cx,cy],'w':300.0,'d':300.0,'h':3900.0,'z':z})
             else:
                 elems.append({'type':c,'p1':p1,'p2':p2,'h':2800.0,'t':200.0,'z':z})
-    from dxf2ifc_layer import build
+    from ifc_writer import build
     spec={'storey_h':3900.0,'elements':elems[:8000]}
     open(out,'w',encoding='utf-8').write(build(spec))
     print('  分类:', dict(cnt))

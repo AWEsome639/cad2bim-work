@@ -113,14 +113,19 @@ def build(spec):
             L = math.hypot(x2-x1, y2-y1)
             if L <= 0: continue
             hw, hh = bw/2.0, bh/2.0
-            q1 = w.add(f"IFCCARTESIANPOINT(({-hw:.4f},{-hh:.4f}))")
-            q2 = w.add(f"IFCCARTESIANPOINT(({hw:.4f},{-hh:.4f}))")
-            q3 = w.add(f"IFCCARTESIANPOINT(({hw:.4f},{hh:.4f}))")
-            q4 = w.add(f"IFCCARTESIANPOINT(({-hw:.4f},{hh:.4f}))")
+            # 梁沿自身轴线拉伸：placement 的 Z 轴对齐梁方向，X 轴竖直，
+            # 截面在 placement XY 平面内（X=梁高方向，Y=梁宽方向），
+            # extruded_profile 的 (0,0,1) 拉伸方向即 placement Z = 梁轴。
+            # （旧版 placement Z 竖直、截面在水平面，梁被拉成竖直棱柱。）
+            q1 = w.add(f"IFCCARTESIANPOINT(({-hh:.4f},{-hw:.4f}))")
+            q2 = w.add(f"IFCCARTESIANPOINT(({hh:.4f},{-hw:.4f}))")
+            q3 = w.add(f"IFCCARTESIANPOINT(({hh:.4f},{hw:.4f}))")
+            q4 = w.add(f"IFCCARTESIANPOINT(({-hh:.4f},{hw:.4f}))")
             poly4 = w.add(f"IFCPOLYLINE((#{q1},#{q2},#{q3},#{q4},#{q1}))")
             rect = w.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly4})")
             ang = math.atan2(y2-y1, x2-x1)
-            loc = w.add(f"IFCLOCALPLACEMENT(#{st_pl},#{axis2(w, pt3(w,x1,y1,z), (math.cos(ang),math.sin(ang),0))})")
+            beam_ax = w.add(f"IFCAXIS2PLACEMENT3D(#{pt3(w,x1,y1,z+bh/2.0)},#{dir3(w,math.cos(ang),math.sin(ang),0.0)},#{dir3(w,0.0,0.0,1.0)})")
+            loc = w.add(f"IFCLOCALPLACEMENT(#{st_pl},#{beam_ax})")
             shape = extruded_profile(rect, L)
             contained.append(w.add(f"IFCBEAM('{g22()}',#{oh},'Beam',$,$,#{loc},#{shape},$,.BEAM.)"))
         elif t == 'slab':

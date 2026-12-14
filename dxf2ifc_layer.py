@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """CAD2BIM v6：按 DXF 图层语义建构件（比按几何猜准得多）。
 图层映射：COLS→柱｜WALL→墙｜梁→梁｜门窗→门窗洞｜其它→忽略
-用法: python3 dxf2ifc_layer.py arch.dxf struct.dxf out.ifc [--origin X Y] [--unit 0.001]
+用法: python3 dxf2ifc_layer.py arch.dxf struct.dxf out.ifc [--origin X Y] [--unit 1.0]
+注：坐标默认毫米，与 ifc_writer 的 IFC 单位声明（MILLI/METRE）一致；
+--unit 只缩放坐标数值（如 0.001 转米），IFC 单位声明不变，评分前先确认口径。
+门窗图层目前只计数不建模（ifc_writer 暂不支持 opening），运行时会打印跳过数。
 """
 import sys, math, os, argparse
 import ezdxf
@@ -57,6 +60,8 @@ def main():
         try: b = collect(path)
         except Exception as e:
             print('  跳过', path, e); continue
+        if b.get('opening'):
+            print(f"  门窗洞 {len(b['opening'])} 个未建模（ifc_writer 暂不支持 opening，已跳过）")
         for key, polys in b.items():
             for poly in polys:
                 if len(poly) < 2: continue
@@ -97,7 +102,8 @@ def main():
         elif 'xy' in e: pts = [e['xy']]
         else: pts = [[c for c in e.get('poly', [[0,0]])[0]]]
         for p in pts:
-            if abs(p[0]) > lim or abs(p[1]) > lim: return False
+            # 以墙坐标中位数为中心裁剪（无墙时 mx=my=0，退化为原点中心）
+            if abs(p[0]-mx) > lim or abs(p[1]-my) > lim: return False
         return True
     before = len(elems)
     elems = [e for e in elems if inside(e)]
@@ -105,8 +111,8 @@ def main():
     spec = {'storey_h': a.storey*u, 'elements': elems[:1500]}
     open(a.out,'w',encoding='utf-8').write(build(spec))
     from collections import Counter
-    c = Counter(e['type'] for e in elems)
-    print(f"  {a.out}: {dict(c)}｜总 {len(elems)}")
+    c = Counter(e['type'] for e in spec['elements'])
+    print(f"  {a.out}: {dict(c)}｜总 {len(spec['elements'])}")
 
 if __name__ == '__main__':
     main()

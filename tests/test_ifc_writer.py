@@ -65,9 +65,21 @@ def test_empty_and_degenerate_elements():
     assert "IFCWALL(" not in out and "IFCBEAM(" not in out
 
 
+def test_beam_extrudes_along_its_axis():
+    # Beam along +X: placement Axis (local Z) must be the beam direction
+    # (1,0,0) with RefDirection up, extruded depth = beam length, and the
+    # placement origin at mid-height z + h/2 (z=2500, h=500 -> 2750).
+    out = build({"elements": [
+        {"type": "beam", "p1": [0, 2000], "p2": [6000, 2000], "z": 2500}]})
+    assert "IFCDIRECTION((1.000,0.000,0.000))" in out
+    assert "IFCCARTESIANPOINT((0.000,2000.000,2750.000))" in out
+    assert ",6000.0)" in out  # IFCEXTRUDEDAREASOLID depth = length
+
+
 if __name__ == "__main__":
     test_header_and_hierarchy()
     test_one_entity_per_element()
     test_entity_ids_unique_and_references_resolve()
     test_empty_and_degenerate_elements()
+    test_beam_extrudes_along_its_axis()
     print("ALL CHECKS PASSED")
