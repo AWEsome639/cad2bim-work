@@ -10,6 +10,8 @@ def aperture_record(vertices, plane):
     center = plane.mean(axis=0)
     along = plane[1, :2] - plane[0, :2]
     length = np.linalg.norm(along)
+    if not length:
+        raise ValueError("aperture plane has zero width")
     along /= length
     normal = np.array([-along[1], along[0]])
     depth = vertices[:, :2] @ normal
@@ -53,6 +55,8 @@ def normalize_aperture(plane, records, grid):
     c = plane.mean(axis=0)
     u = plane[1, :2] - plane[0, :2]
     width = np.linalg.norm(u)
+    if not width:
+        return plane
     u /= width
     along = records[:, 3:5]
     normal = np.column_stack([-along[:, 1], along[:, 0]])
@@ -89,6 +93,12 @@ class CellIndex:
     """Scalar keys for exact membership, including widely separated solids."""
 
     def __init__(self, cells):
+        if not len(cells):
+            self.low = np.zeros(3, np.int64)
+            self.shape = np.zeros(3, np.int64)
+            self.step = np.ones(3, np.int64)
+            self.keys = np.empty(0, np.int64)
+            return
         self.low = cells.min(axis=0).astype(np.int64) - 2
         self.shape = cells.max(axis=0).astype(np.int64) - self.low + 3
         self.step = np.array(
@@ -109,6 +119,11 @@ class Occupancy:
     """A bit per cell in ordinary building extents, sparse lookup for larger extents."""
 
     def __init__(self, cells):
+        if not len(cells):
+            self.low = np.zeros(3, np.int64)
+            self.size = np.zeros(3, np.int64)
+            self.bits = np.empty(0, np.uint8)
+            return
         self.low = cells.min(0).astype(np.int64) - 1
         self.size = cells.max(0).astype(np.int64) - self.low + 2
         import math
