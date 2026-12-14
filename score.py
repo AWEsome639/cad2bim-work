@@ -822,6 +822,20 @@ def drawing_alternatives(reference, prediction, variants, radius):
     return selected, choices
 
 
+def apertures_path(folder):
+    """Prefer apertures.npz; fall back to a task-suffixed copy (e.g. apertures002.npz)."""
+    exact = folder / "apertures.npz"
+    if exact.exists():
+        return exact
+    suffixed = sorted(folder.glob("apertures*.npz"))
+    if suffixed:
+        return suffixed[0]
+    raise FileNotFoundError(
+        f"No apertures file in {folder}: expected apertures.npz "
+        "(generate it with --prepare-apertures from the reference IFC)"
+    )
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--submission", default="/app/model.ifc")
@@ -855,7 +869,7 @@ def main():
         folder = Path(args.reference).parent
         with np.load(args.reference) as packed:
             ref = dict(packed)
-        with np.load(folder / "apertures.npz") as profiles:
+        with np.load(apertures_path(folder)) as profiles:
             pred, meta = extract(args.submission, dict(profiles), grid_origin, submission=True)
         zonefile = folder / "guard-zones.json"
         zones = json.loads(zonefile.read_text()) if zonefile.exists() else []
