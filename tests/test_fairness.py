@@ -87,4 +87,18 @@ with tempfile.TemporaryDirectory() as d:
     assert score.apertures_path(d).name == "apertures.npz"
     print("apertures_path(both) -> apertures.npz (exact preferred)")
 
+# empty / degenerate inputs must not crash or produce NaN records
+empty = np.empty((0, 3), np.int32)
+assert not fairness.Occupancy(empty).contains(cells).any()
+assert not fairness.Occupancy(cells).contains(empty).any()
+assert not fairness.CellIndex(empty).contains(cells).any()
+try:
+    fairness.aperture_record(verts, np.zeros((4, 3)))
+    raise AssertionError("zero-width plane should raise")
+except ValueError:
+    pass
+deg = np.zeros((4, 3))
+assert np.array_equal(fairness.normalize_aperture(deg, rec.reshape(1, 9), 0.05), deg)
+print("empty/degenerate fairness inputs OK")
+
 print("ALL CHECKS PASSED")
