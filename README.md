@@ -1,5 +1,9 @@
 # cad2bim-work
 
+<p align="center">
+  <img src="https://aka.doubaocdn.com/s/2IbPEfJKUu" width="100%" alt="拆成几层悬浮的建筑细线平面，其中一层窗洞透出绿光">
+</p>
+
 实验性的 CAD → BIM 管线：把 DXF 图纸转换成 IFC4 建筑模型，并附带一个
 基于语义占用点云的评分脚本。当前是研究/竞赛工作区，不是稳定发布的工具，
 接口和启发式参数都可能随任务调整。
